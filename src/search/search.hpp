@@ -20,8 +20,128 @@ using std::vector;
 const string DB_NAME = "data";
 const string DB_DIR = fullpath("/mnt/SDCARD/App/Search/" + DB_NAME);
 const string DB_PATH = DB_DIR + "/" + CACHE_NAME(DB_NAME);
+const string DB_TMP_PATH = "/tmp/onion-search-" + CACHE_NAME(DB_NAME);
+const string DB_STAGE_PATH = DB_PATH + ".new";
 
 static SDL_Surface* search_icon = NULL;
+
+bool execSearchSql(sqlite3 *db, const string &sql)
+{
+    char *error = NULL;
+    int rc = sqlite3_exec(db, sql.c_str(), NULL, NULL, &error);
+
+    if (rc != SQLITE_OK) {
+        std::cerr << "Search DB SQL error: "
+                  << (error ? error : sqlite3_errmsg(db)) << std::endl;
+        if (error)
+            sqlite3_free(error);
+        return false;
+    }
+
+    return true;
+}
+
+void abortSearchDatabase(sqlite3 *db, sqlite3_stmt *insert_stmt)
+{
+    if (insert_stmt)
+        sqlite3_finalize(insert_stmt);
+
+    // No ROLLBACK: sqlite documents it as undefined with journal_mode=OFF.
+    // Removing the file below is what actually discards the build.
+    if (db)
+        sqlite3_close(db);
+
+    remove(DB_TMP_PATH.c_str());
+    remove(DB_STAGE_PATH.c_str());
+
+    // main.cpp has already stored the new keyword in `active_search`, so
+    // keeping the previous database would list results for a keyword the user
+    // can no longer see. Dropping it makes MainUI rebuild an empty list.
+    remove(DB_PATH.c_str());
+}
+
+bool publishSearchDatabase()
+{
+    remove(DB_STAGE_PATH.c_str());
+
+    FILE *src = fopen(DB_TMP_PATH.c_str(), "rb");
+    if (!src) {
+        std::cerr << "Couldn't open temporary search database for reading" << std::endl;
+        return false;
+    }
+
+    FILE *dst = fopen(DB_STAGE_PATH.c_str(), "wb");
+    if (!dst) {
+        std::cerr << "Couldn't open staged search database for writing" << std::endl;
+        fclose(src);
+        return false;
+    }
+
+    // Static, not on the stack: 64 KiB is already more than the SD card takes
+    // per write, and performSearch's frame stays small.
+    static char buffer[64 * 1024];
+    bool ok = true;
+    size_t count;
+
+    while ((count = fread(buffer, 1, sizeof(buffer), src)) > 0) {
+        if (fwrite(buffer, 1, count, dst) != count) {
+            ok = false;
+            break;
+        }
+    }
+
+    if (ferror(src))
+        ok = false;
+
+    if (ok && fflush(dst) != 0)
+        ok = false;
+    if (ok && fsync(fileno(dst)) != 0)
+        ok = false;
+
+    if (fclose(src) != 0)
+        ok = false;
+    if (fclose(dst) != 0)
+        ok = false;
+
+    if (!ok) {
+        std::cerr << "Couldn't copy completed search database to SD" << std::endl;
+        remove(DB_STAGE_PATH.c_str());
+        return false;
+    }
+
+    // POSIX rename replaces the old result DB in one filesystem operation.
+    if (rename(DB_STAGE_PATH.c_str(), DB_PATH.c_str()) != 0) {
+        std::cerr << "Couldn't install completed search database" << std::endl;
+        remove(DB_STAGE_PATH.c_str());
+        return false;
+    }
+
+    remove(DB_TMP_PATH.c_str());
+    return true;
+}
+
+bool finishSearchDatabase(sqlite3 *db, sqlite3_stmt *insert_stmt)
+{
+    sqlite3_finalize(insert_stmt);
+
+    if (!execSearchSql(db, "COMMIT;")) {
+        abortSearchDatabase(db, NULL);
+        return false;
+    }
+
+    if (sqlite3_close(db) != SQLITE_OK) {
+        abortSearchDatabase(NULL, NULL);
+        return false;
+    }
+
+    if (!publishSearchDatabase()) {
+        // Nothing was installed, so don't leave the old results behind.
+        remove(DB_PATH.c_str());
+        return false;
+    }
+
+    return true;
+}
 
 void updateDisplay(Display *display, string msg, string submsg = "")
 {
@@ -86,35 +206,59 @@ static const string EXPERT_PREFIX = LAST_PREFIX "[Expert] ";
 
 void performSearch(Display* display, string keyword)
 {
-    if (exists(DB_PATH))
-        remove(DB_PATH.c_str());
+    // Build the complete result database in /tmp. Keep the previous SD-card
+    // database intact until the replacement has been committed and closed.
+    remove(DB_TMP_PATH.c_str());
+    remove(DB_STAGE_PATH.c_str());
 
-    string path = DB_PATH;
-
-    if (!db::create(DB_PATH, DB_NAME)) {
-        std::cerr << "Couldn't create database" << std::endl;
+    if (!db::create(DB_TMP_PATH, DB_NAME)) {
+        std::cerr << "Couldn't create temporary search database" << std::endl;
         return;
     }
 
-    sqlite3* db;
+    sqlite3* db = NULL;
+    sqlite3_stmt* insert_stmt = NULL;
     int total_lines = 0;
 
     // Open the database file
-    if (!db::open(&db, DB_PATH))
+    if (!db::open(&db, DB_TMP_PATH)) {
+        remove(DB_TMP_PATH.c_str());
         return;
+    }
+
+    // The build database is disposable and RAM-backed, so durability work is
+    // unnecessary until the one final SD-card copy.
+    if (!execSearchSql(db,
+            "PRAGMA journal_mode=OFF;"
+            "PRAGMA synchronous=OFF;"
+            "PRAGMA temp_store=MEMORY;") ||
+        !execSearchSql(db, "BEGIN TRANSACTION;") ||
+        !db::prepareRomInsert(db, DB_NAME, &insert_stmt)) {
+        abortSearchDatabase(db, insert_stmt);
+        return;
+    }
+
+    auto insert = [db, insert_stmt](const RomEntry &entry) {
+        return db::insertRomPrepared(db, insert_stmt, entry);
+    };
 
     keyword = trim(keyword);
 
     if (keyword.length() == 0) {
-        db::insertRom(db, DB_NAME, {
-            .label = "Enter search term...",
-            .path = "search",
-            .imgpath = DB_DIR + "/Imgs/Enter search term....png"
-        });
+        if (!insert({
+                .label = "Enter search term...",
+                .path = "search",
+                .imgpath = DB_DIR + "/Imgs/Enter search term....png"
+            })) {
+            abortSearchDatabase(db, insert_stmt);
+            return;
+        }
+
         // addTools(db);
         total_lines += 2;
         // db::addEmptyLines(db, DB_NAME, total_lines);
-        sqlite3_close(db);
+        if (!finishSearchDatabase(db, insert_stmt))
+            std::cerr << "Couldn't publish search database" << std::endl;
         return;
     }
 
@@ -179,23 +323,29 @@ void performSearch(Display* display, string keyword)
         status_main = totalTextMessage(total);
         updateDisplay(display, status_main, status_sub);
 
-        db::insertRom(db, DB_NAME, {
-            .label = label,
-            .path = rom_path,
-            .imgpath = rom_path,
-            .type = 1
-        });
+        if (!insert({
+                .label = label,
+                .path = rom_path,
+                .imgpath = rom_path,
+                .type = 1
+            })) {
+            abortSearchDatabase(db, insert_stmt);
+            return;
+        }
         total_lines++;
 
         for (auto &entry : result) {
             string path = launch_cmd + ":" + entry.path;
-            db::insertRom(db, DB_NAME, {
-                .label = entry.label,
-                .path = path,
-                .imgpath = entry.imgpath,
-                .type = 0,
-                .ppath = label
-            });
+            if (!insert({
+                    .label = entry.label,
+                    .path = path,
+                    .imgpath = entry.imgpath,
+                    .type = 0,
+                    .ppath = label
+                })) {
+                abortSearchDatabase(db, insert_stmt);
+                return;
+            }
         }
     }
 
@@ -203,26 +353,36 @@ void performSearch(Display* display, string keyword)
 
     string all_label = "All systems (" + to_string(total) + ")";
 
-    db::insertRom(db, DB_NAME, {
-        .label = all_label,
-        .path = "",
-        .imgpath = "",
-        .type = 1
-    });
+    if (!insert({
+            .label = all_label,
+            .path = "",
+            .imgpath = "",
+            .type = 1
+        })) {
+        abortSearchDatabase(db, insert_stmt);
+        return;
+    }
     total_lines++;
 
     if (total == 0) {
-        db::insertRom(db, DB_NAME, {
-            .label = "No results",
-            .path = "clear",
-            .imgpath = "/mnt/SDCARD/.tmp_update/res/help_clear_search.png",
-            .type = 0,
-            .ppath = all_label
-        });
+        if (!insert({
+                .label = "No results",
+                .path = "clear",
+                .imgpath = "/mnt/SDCARD/.tmp_update/res/help_clear_search.png",
+                .type = 0,
+                .ppath = all_label
+            })) {
+            abortSearchDatabase(db, insert_stmt);
+            return;
+        }
     }
     else {
-        // Copy all rows of type=0 and change ppath -> all_label
-        db::duplicateResults(db, DB_NAME, all_label);
+        // Copy all rows of type=0 and change ppath -> all_label. This stays
+        // inside the same transaction as the prepared row inserts.
+        if (!execSearchSql(db, db::sql::dupChangePpath(DB_NAME, all_label))) {
+            abortSearchDatabase(db, insert_stmt);
+            return;
+        }
     }
 
     if (missing_caches.size() > 0) {
@@ -230,12 +390,15 @@ void performSearch(Display* display, string keyword)
 
         // A path of its own: "All systems" is the other folder with an empty
         // path, and Open MainUI (1.0.10) opened "All systems" for both.
-        db::insertRom(db, DB_NAME, {
-            .label = cache_missing_label,
-            .path = "/mnt/SDCARD/Roms",
-            .imgpath = "/mnt/SDCARD/Roms",
-            .type = 1
-        });
+        if (!insert({
+                .label = cache_missing_label,
+                .path = "/mnt/SDCARD/Roms",
+                .imgpath = "/mnt/SDCARD/Roms",
+                .type = 1
+            })) {
+            abortSearchDatabase(db, insert_stmt);
+            return;
+        }
         total_lines++;
 
         for (auto &config : missing_caches) {
@@ -244,36 +407,46 @@ void performSearch(Display* display, string keyword)
             if (dirname(emu_path) == "/mnt/SDCARD/RApp")
                 label = EXPERT_PREFIX + label;
 
-            db::insertRom(db, DB_NAME, {
-                .label = label,
-                .path = "setstate:" + emu_path + ":" + config.label,
-                .imgpath = "/mnt/SDCARD/.tmp_update/res/help_unavailable.png",
-                .type = 0,
-                .ppath = cache_missing_label
-            });
+            if (!insert({
+                    .label = label,
+                    .path = "setstate:" + emu_path + ":" + config.label,
+                    .imgpath = "/mnt/SDCARD/.tmp_update/res/help_unavailable.png",
+                    .type = 0,
+                    .ppath = cache_missing_label
+                })) {
+                abortSearchDatabase(db, insert_stmt);
+                return;
+            }
         }
     }
 
     // addTools(db);
     total_lines++;
 
-    db::insertRom(db, DB_NAME, {
-        .label = "Clear search",
-        .path = "clear",
-        .imgpath = "/mnt/SDCARD/.tmp_update/res/help_clear_search.png"
-    });
+    if (!insert({
+            .label = "Clear search",
+            .path = "clear",
+            .imgpath = "/mnt/SDCARD/.tmp_update/res/help_clear_search.png"
+        })) {
+        abortSearchDatabase(db, insert_stmt);
+        return;
+    }
     total_lines++;
 
-    db::insertRom(db, DB_NAME, {
-        .label = "Search: " + keyword,
-        .path = "search",
-        .imgpath = DB_DIR + "/Imgs/Enter search term....png"
-    });
+    if (!insert({
+            .label = "Search: " + keyword,
+            .path = "search",
+            .imgpath = DB_DIR + "/Imgs/Enter search term....png"
+        })) {
+        abortSearchDatabase(db, insert_stmt);
+        return;
+    }
     total_lines++;
 
     // db::addEmptyLines(db, DB_NAME, total_lines);
 
-    sqlite3_close(db);
+    if (!finishSearchDatabase(db, insert_stmt))
+        std::cerr << "Couldn't publish search database" << std::endl;
 }
 
 #endif // SEARCH_HPP__
