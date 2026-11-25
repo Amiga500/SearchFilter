@@ -48,20 +48,19 @@ public:
 
 void Legend::render(void)
 {
-    int offset = 0;
-
-    if (items) {
-        for (auto it = items->begin(); it != items->end(); ++it) {
-            offset = legendText(offset + 20, it->label);
-            offset = legendIcon(offset, it->icon, it->alt);
-        }
-    }
-
-    if (extra_items) {
-        offset = 0;
-        for (auto it = extra_items->begin(); it != extra_items->end(); ++it) {
-            offset = legendIcon(offset + 10, it->icon, it->alt, ALIGN_LEFT);
-            offset = legendText(offset, it->label, ALIGN_LEFT);
+    /* New UI: the footer bar, the hints from the left, A first, as
+     * "A ENTER  B CANCEL" with round buttons */
+    display->fillRect({0, 424, 640, 56}, display->COLOR_BAR);
+    int x = 16;
+    std::vector<LegendItem>* lists[] = {items, extra_items};
+    for (auto list : lists) {
+        if (!list)
+            continue;
+        for (auto it = list->begin(); it != list->end(); ++it) {
+            std::string word = it->label;
+            for (auto &ch : word)
+                ch = toupper(ch);
+            x += display->hint(x, 452, it->alt, word);
         }
     }
 }

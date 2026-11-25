@@ -17,7 +17,7 @@ using std::to_string;
 #include "inputfield.hpp"
 
 #define KEY_WIDTH 62
-#define KEY_HEIGHT 54
+#define KEY_HEIGHT 52
 
 #define HOTKEY_KEYSET_ALT
 
@@ -172,19 +172,43 @@ void Keyboard::render()
     // Clear screen
     display->clear();
 
-    // Header
-    if (title.length() > 0)
-        display->centerText(title, {320, 30});
+    // Header (new UI): the icon and the title, in sentence case when it
+    // comes in capitals ("RENAME ROM" from the game list options)
+    std::string shown = title;
+    bool caps = shown.length() > 1;
+    for (char ch : shown)
+        if (ch >= 'a' && ch <= 'z')
+            caps = false;
+    if (caps) {
+        /* words of 3 letters or less stay as they are (ROM, GBA) */
+        size_t start = 0;
+        while (start < shown.length()) {
+            size_t end = shown.find(' ', start);
+            if (end == std::string::npos)
+                end = shown.length();
+            if (end - start > 3)
+                for (size_t i = start + (start == 0 ? 1 : 0); i < end; i++)
+                    shown[i] = tolower(shown[i]);
+            start = end + 1;
+        }
+    }
+    std::string lower = shown;
+    for (auto &ch : lower)
+        ch = tolower(ch);
+    std::string icon = lower.find("search") != std::string::npos ? "search"
+                       : lower.find("filter") != std::string::npos ? "list"
+                                                                   : "doc";
+    display->header(shown, icon);
 
     // Input field
     input.render();
 
     // Keyboard
     int z = current_layer;
-    int keyboard_x = 150;
+    int keyboard_y = 152;
 
     for (int y = 0; y < 5; y++) {
-        int pos_y = keyboard_x + y * KEY_HEIGHT;
+        int pos_y = keyboard_y + y * KEY_HEIGHT;
 
         for (int x = 0; x < 10; x++) {
             int pos_x = 10 + x * KEY_WIDTH;
@@ -216,13 +240,9 @@ void Keyboard::render()
 
 void Keyboard::drawKey(char c, int selected, Rect keyrect)
 {
-    if (selected)
-        display->fillRect(keyrect, display->COLOR_FRAME);
-
-    display->fillRect(
-        keyrect.addPadding(1),
-        selected ? display->COLOR_SELECTED : display->COLOR_FACE
-    );
+    /* New UI: rounded keys on the dark background, the selected one red */
+    display->fillRoundRect(keyrect.addPadding(3), 8,
+                           selected ? display->COLOR_SELECTED : display->COLOR_FACE);
 
     switch (c)
     {
@@ -287,8 +307,8 @@ void Keyboard::drawHotkey(SDL_Surface* icon, Rect* keyrect)
         return;
 
     display->blit(icon, {
-        keyrect->x + keyrect->w - icon->w,
-        keyrect->y,
+        keyrect->x + keyrect->w - icon->w - 3,
+        keyrect->y + 3,
         icon->w,
         icon->h
     });

@@ -33,10 +33,10 @@ void InputField::render(void)
     SDL_Surface* text_surface;
 
     int pad = 10;
-    Rect outer_rect = {10, 60, 620, 80};
-    display->fillRect(&outer_rect, display->COLOR_FRAME);
-    Rect inner_rect = {11, 61, 618, 78};
-    display->fillRect(&inner_rect, display->COLOR_BG);
+    /* New UI: a rounded field with a red frame, under the header */
+    display->fillRoundRect({12, 74, 616, 68}, 12, display->COLOR_FRAME);
+    display->fillRoundRect({14, 76, 612, 64}, 10, display->COLOR_FIELD);
+    Rect inner_rect = {16, 77, 606, 62};
 
     int cursor_x = inner_rect.x + pad;
 

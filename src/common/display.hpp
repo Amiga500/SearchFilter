@@ -6,6 +6,7 @@
 #include <iostream>
 #include <string>
 #include <thread>
+#include <math.h>
 
 #include "SDL/SDL.h"
 #include "SDL/SDL_image.h"
@@ -63,7 +64,13 @@ struct DisplayFonts {
     TTF_Font *display;
     TTF_Font *regular;
     TTF_Font *label;
+    TTF_Font *title; // New UI: the header's title (Exo 2 bold italic)
+    TTF_Font *hint;  // and the footer's words
 };
+
+/* New UI (RedOnion): the shared look, as in the other apps */
+#define TITLE_FONT "/customer/app/Exo-2-Bold-Italic.ttf"
+#define UI_ICONS "/mnt/SDCARD/.tmp_update/res/icons/ui/"
 
 class Display {
   private:
@@ -75,12 +82,15 @@ class Display {
     int repeat_ticks = 0;
 
   public:
-    SDL_Color COLOR_BG = {0, 0, 0};
-    SDL_Color COLOR_FG = {255, 255, 255};
-    SDL_Color COLOR_LABEL = {255, 255, 255};
-    SDL_Color COLOR_FRAME = {255, 255, 255};
-    SDL_Color COLOR_FACE = {26, 26, 26};
-    SDL_Color COLOR_SELECTED = {51, 51, 51};
+    SDL_Color COLOR_BG = {28, 28, 30};
+    SDL_Color COLOR_FG = {244, 244, 245};
+    SDL_Color COLOR_LABEL = {244, 244, 245};
+    SDL_Color COLOR_FRAME = {158, 44, 69};
+    SDL_Color COLOR_FACE = {46, 46, 49};
+    SDL_Color COLOR_SELECTED = {158, 44, 69};
+    SDL_Color COLOR_BAR = {30, 30, 30};
+    SDL_Color COLOR_FIELD = {38, 38, 41};
+    SDL_Color COLOR_GREY = {163, 163, 168};
 
     float time_step = 1000.f / FRAMES_PER_SECOND;
     SDL_Surface *video = NULL;
@@ -102,7 +112,13 @@ class Display {
         fonts = {
             .display = TTF_OpenFont(MAIN_FONT, 40),
             .regular = TTF_OpenFont(MAIN_FONT, 24),
-            .label = TTF_OpenFont(LABEL_FONT, 30)};
+            .label = TTF_OpenFont(LABEL_FONT, 30),
+            .title = TTF_OpenFont(TITLE_FONT, 25),
+            .hint = TTF_OpenFont(TITLE_FONT, 20)};
+        if (!fonts.title)
+            fonts.title = TTF_OpenFont(MAIN_FONT, 25);
+        if (!fonts.hint)
+            fonts.hint = TTF_OpenFont(MAIN_FONT, 20);
 
         // std::cerr << "DISPLAY UP" << std::endl;
     }
@@ -112,6 +128,8 @@ class Display {
         TTF_CloseFont(fonts.display);
         TTF_CloseFont(fonts.regular);
         TTF_CloseFont(fonts.label);
+        TTF_CloseFont(fonts.title);
+        TTF_CloseFont(fonts.hint);
         SDL_FreeSurface(screen);
         SDL_Quit();
         // std::cerr << "DISPLAY DOWN" << std::endl;
@@ -121,6 +139,9 @@ class Display {
     bool requestFrame(std::function<bool(void)> update_handler);
     void fillRect(Rect rect, SDL_Color color);
     void fillRect(Rect *rect, SDL_Color color);
+    void fillRoundRect(Rect rect, int radius, SDL_Color color);
+    void header(std::string title, std::string icon);
+    int hint(int x, int cy, std::string button, std::string label);
     void blit(SDL_Surface *src, Rect *srcrect, Rect *dstrect);
     void blit(SDL_Surface *src, Rect *dstrect);
     void blit(SDL_Surface *src, Rect dstrect);
@@ -291,7 +312,55 @@ int Display::textHeight(std::string value, TTF_Font *font)
 
 void Display::clear(void)
 {
-    SDL_FillRect(screen, NULL, 0);
+    fillRect({0, 0, 640, 480}, COLOR_BG);
+}
+
+/* A box with round corners (no smoothing: 1 px steps at these sizes) */
+void Display::fillRoundRect(Rect rect, int r, SDL_Color color)
+{
+    if (r * 2 > rect.h)
+        r = rect.h / 2;
+    if (r * 2 > rect.w)
+        r = rect.w / 2;
+    for (int y = 0; y < rect.h; y++) {
+        int inset = 0;
+        int dy = y < r ? r - y - 1 : (y >= rect.h - r ? y - (rect.h - r) : -1);
+        if (dy >= 0) {
+            float dx = (float)r - sqrtf((float)(r * r) - (dy + 0.5f) * (dy + 0.5f));
+            inset = (int)(dx + 0.5f);
+        }
+        fillRect({rect.x + inset, rect.y + y, rect.w - 2 * inset, 1}, color);
+    }
+}
+
+/* The header: the app's icon in a red badge, the title, on the dark bar */
+void Display::header(std::string title, std::string icon)
+{
+    fillRect({0, 0, 640, 60}, COLOR_BAR);
+    fillRoundRect({16, 14, 32, 32}, 8, COLOR_SELECTED);
+    SDL_Surface *ic = IMG_Load((UI_ICONS + icon + ".png").c_str());
+    if (ic) {
+        blit(ic, {32 - ic->w / 2, 30 - ic->h / 2, ic->w, ic->h});
+        SDL_FreeSurface(ic);
+    }
+    if (title.length() > 0)
+        text(title, {60, 30}, fonts.title, COLOR_FG, CENTER_V);
+}
+
+/* One footer hint: a round red button with its letter (a pill for longer
+ * names), then the word. Returns the width with the gap after it. */
+int Display::hint(int x, int cy, std::string button, std::string label)
+{
+    int w = 28;
+    if (button.length() > 1) {
+        w = textWidth(button, fonts.hint) + 18;
+        fillRoundRect({x, cy - 12, w, 24}, 12, COLOR_SELECTED);
+    }
+    else
+        fillRoundRect({x, cy - 14, 28, 28}, 14, COLOR_SELECTED);
+    centerText(button, {x + w / 2, cy}, fonts.hint, COLOR_FG);
+    Rect r = text(label, {x + w + 8, cy}, fonts.hint, COLOR_FG, CENTER_V);
+    return w + 8 + r.w + 22;
 }
 
 void Display::flip(void)
