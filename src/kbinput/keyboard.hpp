@@ -241,7 +241,7 @@ void Keyboard::render()
 void Keyboard::drawKey(char c, int selected, Rect keyrect)
 {
     /* New UI: rounded keys on the dark background, the selected one red */
-    display->fillRoundRect(keyrect.addPadding(3), 8,
+    display->fillRoundRectSmooth(keyrect.addPadding(3), 8,
                            selected ? display->COLOR_SELECTED : display->COLOR_FACE);
 
     switch (c)

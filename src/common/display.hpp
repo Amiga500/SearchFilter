@@ -445,7 +445,7 @@ void Display::fillRoundRectSmooth(Rect rect, int r, SDL_Color color)
 void Display::header(std::string title, std::string icon)
 {
     fillRect({0, 0, 640, 60}, COLOR_BAR);
-    fillRoundRect({16, 14, 32, 32}, 8, COLOR_SELECTED);
+    fillRoundRectSmooth({16, 14, 32, 32}, 8, COLOR_SELECTED);
     SDL_Surface *ic = IMG_Load((UI_ICONS + icon + ".png").c_str());
     if (ic) {
         blit(ic, {32 - ic->w / 2, 30 - ic->h / 2, ic->w, ic->h});
@@ -462,10 +462,10 @@ int Display::hint(int x, int cy, std::string button, std::string label)
     int w = 28;
     if (button.length() > 1) {
         w = textWidth(button, fonts.hint) + 18;
-        fillRoundRect({x, cy - 12, w, 24}, 12, COLOR_SELECTED);
+        fillRoundRectSmooth({x, cy - 12, w, 24}, 12, COLOR_SELECTED);
     }
     else
-        fillRoundRect({x, cy - 14, 28, 28}, 14, COLOR_SELECTED);
+        fillRoundRectSmooth({x, cy - 14, 28, 28}, 14, COLOR_SELECTED);
     // the letter itself in the middle (the font's line has room under it)
     SDL_Surface *b = TTF_RenderUTF8_Blended(fonts.hint, button.c_str(), COLOR_FG);
     if (b) {

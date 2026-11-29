@@ -34,8 +34,8 @@ void InputField::render(void)
 
     int pad = 10;
     /* New UI: a rounded field with a red frame, under the header */
-    display->fillRoundRect({12, 74, 616, 68}, 12, display->COLOR_FRAME);
-    display->fillRoundRect({14, 76, 612, 64}, 10, display->COLOR_FIELD);
+    display->fillRoundRectSmooth({12, 74, 616, 68}, 12, display->COLOR_FRAME);
+    display->fillRoundRectSmooth({14, 76, 612, 64}, 10, display->COLOR_FIELD);
     Rect inner_rect = {16, 77, 606, 62};
 
     int cursor_x = inner_rect.x + pad;
