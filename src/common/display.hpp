@@ -466,7 +466,15 @@ int Display::hint(int x, int cy, std::string button, std::string label)
     }
     else
         fillRoundRect({x, cy - 14, 28, 28}, 14, COLOR_SELECTED);
-    centerText(button, {x + w / 2, cy}, fonts.hint, COLOR_FG);
+    // the letter itself in the middle (the font's line has room under it)
+    SDL_Surface *b = TTF_RenderUTF8_Blended(fonts.hint, button.c_str(), COLOR_FG);
+    if (b) {
+        int t = 0, bt = b->h - 1, l = 0, r = b->w - 1;
+        textInkRows(b, &t, &bt);
+        textInkCols(b, &l, &r);
+        blit(b, {x + w / 2 - (l + r + 1) / 2, cy - (t + bt + 1) / 2});
+        SDL_FreeSurface(b);
+    }
     Rect r = text(label, {x + w + 8, cy}, fonts.hint, COLOR_FG, CENTER_V);
     return w + 8 + r.w + 22;
 }
