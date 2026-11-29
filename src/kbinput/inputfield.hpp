@@ -28,34 +28,6 @@ public:
     void selectAll(void);
 };
 
-/* The first and last rows of a rendered text that have something drawn
- * (alpha above 0): the letters' own height, not the font's line. Leaves
- * top and bottom as they are when the surface is empty. */
-static void textInkRows(SDL_Surface *s, int *top, int *bottom)
-{
-    if (s == NULL || s->format->BytesPerPixel != 4 || s->format->Amask == 0)
-        return;
-    if (SDL_MUSTLOCK(s) && SDL_LockSurface(s) != 0)
-        return;
-    int first = -1, last = -1;
-    for (int y = 0; y < s->h; y++) {
-        Uint32 *row = (Uint32 *)((Uint8 *)s->pixels + y * s->pitch);
-        for (int x = 0; x < s->w; x++)
-            if (row[x] & s->format->Amask) {
-                if (first < 0)
-                    first = y;
-                last = y;
-                break;
-            }
-    }
-    if (SDL_MUSTLOCK(s))
-        SDL_UnlockSurface(s);
-    if (first >= 0) {
-        *top = first;
-        *bottom = last;
-    }
-}
-
 void InputField::render(void)
 {
     SDL_Surface* text_surface;
@@ -112,7 +84,18 @@ void InputField::render(void)
             Rect selrect = dstrect;
             selrect.y = text_y + ink_top - pad;
             selrect.h = ink_bottom - ink_top + 1 + 2 * pad;
-            display->fillRect(&selrect, display->COLOR_SELECTED);
+            // and 8 px left and right of them, inside the field
+            int ink_left = 0, ink_right = text_surface->w - 1;
+            textInkCols(text_surface, &ink_left, &ink_right);
+            int sel_l = dstrect.x + ink_left - srcrect.x - 8;
+            int sel_r = dstrect.x + ink_right - srcrect.x + 1 + 8;
+            if (sel_l < inner_rect.x)
+                sel_l = inner_rect.x;
+            if (sel_r > inner_rect.x + inner_rect.w)
+                sel_r = inner_rect.x + inner_rect.w;
+            selrect.x = sel_l;
+            selrect.w = sel_r - sel_l;
+            display->fillRoundRectSmooth(selrect, 10, display->COLOR_SELECTED);
         }
 
         display->blit(text_surface, &srcrect, &dstrect);

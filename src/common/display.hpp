@@ -13,6 +13,61 @@
 #include "SDL/SDL_ttf.h"
 
 #include "accent_rgb.h"
+#include "round_aa.h"
+
+/* The first and last rows of a rendered text that have something drawn
+ * (alpha above 0): the letters' own height, not the font's line. Leaves
+ * top and bottom as they are when the surface is empty. */
+static inline void textInkRows(SDL_Surface *s, int *top, int *bottom)
+{
+    if (s == NULL || s->format->BytesPerPixel != 4 || s->format->Amask == 0)
+        return;
+    if (SDL_MUSTLOCK(s) && SDL_LockSurface(s) != 0)
+        return;
+    int first = -1, last = -1;
+    for (int y = 0; y < s->h; y++) {
+        Uint32 *row = (Uint32 *)((Uint8 *)s->pixels + y * s->pitch);
+        for (int x = 0; x < s->w; x++)
+            if (row[x] & s->format->Amask) {
+                if (first < 0)
+                    first = y;
+                last = y;
+                break;
+            }
+    }
+    if (SDL_MUSTLOCK(s))
+        SDL_UnlockSurface(s);
+    if (first >= 0) {
+        *top = first;
+        *bottom = last;
+    }
+}
+
+/* The same for the columns: the first and last with something drawn. */
+static inline void textInkCols(SDL_Surface *s, int *left, int *right)
+{
+    if (s == NULL || s->format->BytesPerPixel != 4 || s->format->Amask == 0)
+        return;
+    if (SDL_MUSTLOCK(s) && SDL_LockSurface(s) != 0)
+        return;
+    int first = -1, last = -1;
+    for (int y = 0; y < s->h; y++) {
+        Uint32 *row = (Uint32 *)((Uint8 *)s->pixels + y * s->pitch);
+        for (int x = 0; x < s->w; x++)
+            if (row[x] & s->format->Amask) {
+                if (first < 0 || x < first)
+                    first = x;
+                if (x > last)
+                    last = x;
+            }
+    }
+    if (SDL_MUSTLOCK(s))
+        SDL_UnlockSurface(s);
+    if (first >= 0) {
+        *left = first;
+        *right = last;
+    }
+}
 
 #define FRAMES_PER_SECOND 60
 #define KEY_REPEAT_DELAY 300
@@ -145,6 +200,7 @@ class Display {
     bool requestFrame(std::function<bool(void)> update_handler);
     void fillRect(Rect rect, SDL_Color color);
     void fillRect(Rect *rect, SDL_Color color);
+    void fillRoundRectSmooth(Rect rect, int r, SDL_Color color);
     void fillRoundRect(Rect rect, int radius, SDL_Color color);
     void header(std::string title, std::string icon);
     int hint(int x, int cy, std::string button, std::string label);
@@ -337,6 +393,52 @@ void Display::fillRoundRect(Rect rect, int r, SDL_Color color)
         }
         fillRect({rect.x + inset, rect.y + y, rect.w - 2 * inset, 1}, color);
     }
+}
+
+/* A box with round corners, their edge pixels blended with what is under
+ * them (as the selection in RedOnion's menus) */
+void Display::fillRoundRectSmooth(Rect rect, int r, SDL_Color color)
+{
+    if (r * 2 > rect.h)
+        r = rect.h / 2;
+    if (r * 2 > rect.w)
+        r = rect.w / 2;
+    if (r <= 0 || screen->format->BytesPerPixel != 4) {
+        fillRoundRect(rect, r, color);
+        return;
+    }
+    // the middle band and the sides between the corners: whole
+    fillRect({rect.x, rect.y + r, rect.w, rect.h - 2 * r}, color);
+    fillRect({rect.x + r, rect.y, rect.w - 2 * r, r}, color);
+    fillRect({rect.x + r, rect.y + rect.h - r, rect.w - 2 * r, r}, color);
+    if (SDL_MUSTLOCK(screen) && SDL_LockSurface(screen) != 0)
+        return;
+    for (int y = 0; y < rect.h; y++) {
+        if (y >= r && y < rect.h - r)
+            continue;
+        int sy = rect.y + y;
+        if (sy < 0 || sy >= screen->h)
+            continue;
+        Uint32 *row = (Uint32 *)((Uint8 *)screen->pixels + sy * screen->pitch);
+        for (int x = 0; x < rect.w; x++) {
+            if (x >= r && x < rect.w - r)
+                continue;
+            int sx = rect.x + x;
+            if (sx < 0 || sx >= screen->w)
+                continue;
+            int c = roundAA_coverage(rect.w, rect.h, r, x, y);
+            if (c == 0)
+                continue;
+            Uint8 br, bg, bb;
+            SDL_GetRGB(row[sx], screen->format, &br, &bg, &bb);
+            row[sx] = SDL_MapRGB(screen->format,
+                                 (Uint8)((color.r * c + br * (ROUND_AA_SAMPLES - c)) / ROUND_AA_SAMPLES),
+                                 (Uint8)((color.g * c + bg * (ROUND_AA_SAMPLES - c)) / ROUND_AA_SAMPLES),
+                                 (Uint8)((color.b * c + bb * (ROUND_AA_SAMPLES - c)) / ROUND_AA_SAMPLES));
+        }
+    }
+    if (SDL_MUSTLOCK(screen))
+        SDL_UnlockSurface(screen);
 }
 
 /* The header: the app's icon in a red badge, the title, on the dark bar */
