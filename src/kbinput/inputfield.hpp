@@ -28,6 +28,34 @@ public:
     void selectAll(void);
 };
 
+/* The first and last rows of a rendered text that have something drawn
+ * (alpha above 0): the letters' own height, not the font's line. Leaves
+ * top and bottom as they are when the surface is empty. */
+static void textInkRows(SDL_Surface *s, int *top, int *bottom)
+{
+    if (s == NULL || s->format->BytesPerPixel != 4 || s->format->Amask == 0)
+        return;
+    if (SDL_MUSTLOCK(s) && SDL_LockSurface(s) != 0)
+        return;
+    int first = -1, last = -1;
+    for (int y = 0; y < s->h; y++) {
+        Uint32 *row = (Uint32 *)((Uint8 *)s->pixels + y * s->pitch);
+        for (int x = 0; x < s->w; x++)
+            if (row[x] & s->format->Amask) {
+                if (first < 0)
+                    first = y;
+                last = y;
+                break;
+            }
+    }
+    if (SDL_MUSTLOCK(s))
+        SDL_UnlockSurface(s);
+    if (first >= 0) {
+        *top = first;
+        *bottom = last;
+    }
+}
+
 void InputField::render(void)
 {
     SDL_Surface* text_surface;
@@ -76,8 +104,16 @@ void InputField::render(void)
         int text_y = inner_rect.getCenterY() - text_surface->h / 2;
         Rect dstrect = {text_x, text_y, text_crop_w < overflow_w ? text_crop_w : inner_rect.w - pad, 50};
 
-        if (all_selected)
-            display->fillRect(&dstrect, display->COLOR_SELECTED);
+        if (all_selected) {
+            // 10 px above and under the letters drawn (a fixed 50 px left
+            // 10 above "mar" and 20 under it)
+            int ink_top = 0, ink_bottom = text_surface->h - 1;
+            textInkRows(text_surface, &ink_top, &ink_bottom);
+            Rect selrect = dstrect;
+            selrect.y = text_y + ink_top - pad;
+            selrect.h = ink_bottom - ink_top + 1 + 2 * pad;
+            display->fillRect(&selrect, display->COLOR_SELECTED);
+        }
 
         display->blit(text_surface, &srcrect, &dstrect);
         SDL_FreeSurface(text_surface);
