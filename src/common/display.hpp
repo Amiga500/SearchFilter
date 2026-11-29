@@ -12,6 +12,8 @@
 #include "SDL/SDL_image.h"
 #include "SDL/SDL_ttf.h"
 
+#include "accent_rgb.h"
+
 #define FRAMES_PER_SECOND 60
 #define KEY_REPEAT_DELAY 300
 #define KEY_REPEAT_SPEED 30
@@ -105,6 +107,10 @@ class Display {
         SDL_ShowCursor(SDL_DISABLE);
         SDL_EnableKeyRepeat(300, 50);
         TTF_Init();
+
+        // The accent chosen in RedOnion's Tweaks (red without it)
+        unsigned int accent = accent_rgb_load(ACCENT_RGB_FILE);
+        COLOR_FRAME = COLOR_SELECTED = {(Uint8)(accent >> 16), (Uint8)(accent >> 8), (Uint8)accent};
 
         video = SDL_SetVideoMode(640, 480, 32, SDL_HWSURFACE);
         screen = SDL_CreateRGBSurface(SDL_HWSURFACE, 640, 480, 32, 0, 0, 0, 0);
