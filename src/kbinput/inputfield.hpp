@@ -25,6 +25,9 @@ public:
 
     void render(void);
     int inputChar(char c, int repeating);
+    // Start of the UTF-8 letter before / after the byte position pos
+    int prevLetter(int pos);
+    int nextLetter(int pos);
     void selectAll(void);
 };
 
@@ -113,6 +116,24 @@ void InputField::selectAll(void)
     cursor_pos = value.length();
 }
 
+// UTF-8 continuation bytes are 10xxxxxx: a letter starts on any other
+int InputField::prevLetter(int pos)
+{
+    do
+        pos--;
+    while (pos > 0 && ((unsigned char)value[pos] & 0xC0) == 0x80);
+    return pos;
+}
+
+int InputField::nextLetter(int pos)
+{
+    int len = value.length();
+    do
+        pos++;
+    while (pos < len && ((unsigned char)value[pos] & 0xC0) == 0x80);
+    return pos;
+}
+
 int InputField::inputChar(char c, int repeating)
 {
     int changed = 0;
@@ -128,7 +149,9 @@ int InputField::inputChar(char c, int repeating)
             changed = 1;
         }
         else if (cursor_pos > 0) {
-            value.erase(--cursor_pos, 1);
+            int start = prevLetter(cursor_pos);
+            value.erase(start, cursor_pos - start);
+            cursor_pos = start;
             changed = 1;
         }
         break;
@@ -140,7 +163,7 @@ int InputField::inputChar(char c, int repeating)
             changed = 1;
         }
         else if (cursor_pos > 0) {
-            cursor_pos--;
+            cursor_pos = prevLetter(cursor_pos);
             changed = 1;
         }
         break;
@@ -151,7 +174,7 @@ int InputField::inputChar(char c, int repeating)
             changed = 1;
         }
         else if (cursor_pos < value.length()) {
-            cursor_pos++;
+            cursor_pos = nextLetter(cursor_pos);
             changed = 1;
         }
         break;
