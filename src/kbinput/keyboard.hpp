@@ -123,7 +123,7 @@ public:
         input = InputField(display, _value);
 
         legend = Legend(display, new std::vector<LegendItem>{
-            {res[RES_BUTTON_A], "Enter", "A"},
+            {res[RES_BUTTON_A], "Type", "A"},
             {res[HOTKEY_CANCEL_RES], "Cancel", HOTKEY_CANCEL_RES_ALT}
         });
 
