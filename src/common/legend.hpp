@@ -68,6 +68,8 @@ void Legend::render(void)
 int Legend::legendText(int offset, std::string label, int align)
 {
     SDL_Surface* text = TTF_RenderUTF8_Blended(display->fonts.regular, label.c_str(), display->COLOR_FG);
+    if (!text)
+        return offset;
     int text_width = text->w;
     int center = text_width >= 48 ? text_width / 2 : 24;
     int x = (align == ALIGN_RIGHT ? START_X - offset - text_width : offset) + center - text_width / 2;

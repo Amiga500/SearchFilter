@@ -49,9 +49,11 @@ void InputField::render(void)
         
         if (cursor_pos > 0) {
             text_surface = TTF_RenderUTF8_Blended(display->fonts.display, before_cursor.c_str(), display->COLOR_FG);
-            before_x = text_surface->w;
-            cursor_x += before_x;
-            SDL_FreeSurface(text_surface);
+            if (text_surface) {
+                before_x = text_surface->w;
+                cursor_x += before_x;
+                SDL_FreeSurface(text_surface);
+            }
         }
 
         if (cursor_x > inner_rect.w)
@@ -60,6 +62,8 @@ void InputField::render(void)
         int overflow_w = inner_rect.w - 2 * pad;
 
         text_surface = TTF_RenderUTF8_Blended(display->fonts.display, value.c_str(), display->COLOR_FG);
+        if (!text_surface)
+            goto cursor; // the text can't be drawn: the cursor still is
         int text_x = before_x - overflow_w;
 
         if (text_x < 0)
@@ -105,6 +109,7 @@ void InputField::render(void)
         SDL_FreeSurface(text_surface);
     }
 
+cursor:
     // Cursor
     if (!all_selected)
         display->fillRect({cursor_x - 1, inner_rect.y + inner_rect.h / 2 - 25, 2, 50}, display->COLOR_FG);

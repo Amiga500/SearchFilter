@@ -5,9 +5,9 @@ SAN = -fsanitize=address,undefined -fno-omit-frame-pointer -g -O1
 FONT ?= $(shell fc-match -f '%{file}' sans)
 RUN = SDL_VIDEODRIVER=dummy KB_TEST_FONT="$(FONT)" ASAN_OPTIONS=detect_leaks=0
 
-.PHONY: all clean test-exit test-input
+.PHONY: all clean test-exit test-input test-render
 
-all: test-exit test-input
+all: test-exit test-input test-render
 
 # kbinput's exit code: 1 when cancelled, read without touching freed memory
 test-exit:
@@ -25,5 +25,10 @@ test-input:
 	$(CXX) $(SAN) -o inputfield_test inputfield_test.cpp $(SDL_FLAGS)
 	@$(RUN) ./inputfield_test
 
+# A text that can't be rendered (NULL surface) doesn't crash
+test-render:
+	$(CXX) $(SAN) -o render_null_test render_null_test.cpp $(SDL_FLAGS)
+	@$(RUN) ./render_null_test
+
 clean:
-	rm -f kbinput_exit_test inputfield_test exit_test.log
+	rm -f kbinput_exit_test inputfield_test render_null_test exit_test.log

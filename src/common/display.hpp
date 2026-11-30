@@ -333,6 +333,8 @@ Rect Display::text(std::string value, Rect *dstrect, TTF_Font *font, SDL_Color *
         !font ? fonts.regular : font,
         value.c_str(),
         !color ? COLOR_FG : *color);
+    if (!text)
+        return {dstrect->x, dstrect->y, 0, 0};
     Rect srcrect = {dstrect->x, dstrect->y, text->w, text->h};
 
     int x = center == CENTER_BOTH || center == CENTER_H ? dstrect->x - text->w / 2 : dstrect->x;
@@ -359,6 +361,8 @@ void Display::flipText(std::string value)
 int Display::textWidth(std::string value, TTF_Font *font)
 {
     SDL_Surface *text = TTF_RenderUTF8_Blended(!font ? fonts.regular : font, value.c_str(), COLOR_FG);
+    if (!text)
+        return 0;
     int text_width = text->w;
     SDL_FreeSurface(text);
     return text_width;
@@ -367,6 +371,8 @@ int Display::textWidth(std::string value, TTF_Font *font)
 int Display::textHeight(std::string value, TTF_Font *font)
 {
     SDL_Surface *text = TTF_RenderUTF8_Blended(!font ? fonts.regular : font, value.c_str(), COLOR_FG);
+    if (!text)
+        return 0;
     int text_height = text->h;
     SDL_FreeSurface(text);
     return text_height;
