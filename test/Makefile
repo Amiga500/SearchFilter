@@ -1,0 +1,24 @@
+# Host tests (Linux, SDL 1.2): make -C test
+CXX ?= g++
+SDL_FLAGS = -I/usr/include/SDL -lSDL -lSDL_image -lSDL_ttf -ldl
+SAN = -fsanitize=address,undefined -fno-omit-frame-pointer -g -O1
+FONT ?= $(shell fc-match -f '%{file}' sans)
+RUN = SDL_VIDEODRIVER=dummy KB_TEST_FONT="$(FONT)" ASAN_OPTIONS=detect_leaks=0
+
+.PHONY: all clean test-exit
+
+all: test-exit
+
+# kbinput's exit code: 1 when cancelled, read without touching freed memory
+test-exit:
+	$(CXX) $(SAN) -o kbinput_exit_test kbinput_exit_test.cpp ../src/kbinput/main.cpp -I../src/common $(SDL_FLAGS)
+	@$(RUN) ./kbinput_exit_test -i "Pokémon" -t "TEST" > /dev/null 2> exit_test.log; \
+	code=$$?; \
+	if grep -q "ERROR: AddressSanitizer" exit_test.log; then \
+		grep -m1 "ERROR: AddressSanitizer" exit_test.log; echo "[FAIL] test-exit: memory error"; exit 1; \
+	elif [ $$code -ne 1 ]; then \
+		echo "[FAIL] test-exit: exit code $$code, expected 1 (cancelled)"; exit 1; \
+	else echo "[PASS] test-exit"; fi
+
+clean:
+	rm -f kbinput_exit_test exit_test.log

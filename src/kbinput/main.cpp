@@ -61,7 +61,8 @@ int main(int argc, char** argv)
         std::cout << kb->getValue() << std::endl;
     }
     
+    int cancelled = kb->cancelled;
     delete kb;
 
-    return kb->cancelled;
+    return cancelled;
 }
