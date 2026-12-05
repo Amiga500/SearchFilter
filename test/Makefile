@@ -5,9 +5,9 @@ SAN = -fsanitize=address,undefined -fno-omit-frame-pointer -g -O1
 FONT ?= $(shell fc-match -f '%{file}' sans)
 RUN = SDL_VIDEODRIVER=dummy KB_TEST_FONT="$(FONT)" ASAN_OPTIONS=detect_leaks=0
 
-.PHONY: all clean test-exit test-input test-render
+.PHONY: all clean test-exit test-input test-render test-centre
 
-all: test-exit test-input test-render
+all: test-exit test-input test-render test-centre
 
 # kbinput's exit code: 1 when cancelled, read without touching freed memory
 test-exit:
@@ -32,3 +32,8 @@ test-render:
 
 clean:
 	rm -f kbinput_exit_test inputfield_test render_null_test exit_test.log
+
+# The search field's selected text centred in the field
+test-centre:
+	$(CXX) $(SAN) -o field_centre_test field_centre_test.cpp $(SDL_FLAGS)
+	@$(RUN) ./field_centre_test

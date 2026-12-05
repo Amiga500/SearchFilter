@@ -5,6 +5,18 @@
 #include "../common/display.hpp"
 #include "../common/keymap.hpp"
 
+// The letters in the field's middle: the band from the capitals' top to
+// the baseline is centred, whatever the word. Centring the font's whole
+// box, which also holds the room under the baseline for g, p, q, left
+// "zelda" high: its selection 2 px from the frame above, 8 px below.
+static inline int fieldTextTop(TTF_Font *font, int center_y, int surface_h)
+{
+    int cap = 0;
+    if (font == NULL || TTF_GlyphMetrics(font, 'H', NULL, NULL, NULL, &cap, NULL) != 0 || cap <= 0)
+        return center_y - surface_h / 2;
+    return center_y - TTF_FontAscent(font) + cap / 2;
+}
+
 class InputField
 {
 private:
@@ -80,7 +92,7 @@ void InputField::render(void)
 
         text_x = text_x == 0 ? pad : 0;
         text_x += inner_rect.x;
-        int text_y = inner_rect.getCenterY() - text_surface->h / 2;
+        int text_y = fieldTextTop(display->fonts.display, inner_rect.getCenterY(), text_surface->h);
         Rect dstrect = {text_x, text_y, text_crop_w < overflow_w ? text_crop_w : inner_rect.w - pad, 50};
 
         if (all_selected) {
