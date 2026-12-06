@@ -291,7 +291,7 @@ void performSearch(Display* display, string keyword)
         string name = basename(rom_path);
         string cache_path = rom_path + "/" + CACHE_NAME(name);
 
-        if (name.length() == 0)
+        if (name.length() == 0 || searchSkips(config))
             continue;
 
         if (!searched_rom_paths.insert(rom_path).second)

@@ -35,6 +35,10 @@ struct ConfigEmu
     int shortname = 0;
     int hidebios = 0;
     string extlist = "";
+    // Tweaks > Home screen > Manage consoles: "hide" 1 or true; and
+    // "externalcache", a list made from the other consoles (All games)
+    bool hide = false;
+    bool externalcache = false;
 
     static ConfigEmu load(string json_path, int _id)
     {
@@ -82,6 +86,14 @@ struct ConfigEmu
         addInt("shortname", &config.shortname);
         addInt("hidebios", &config.hidebios);
         addString("extlist", &config.extlist);
+        auto isSet = [root](string key) {
+            if (!root.isMember(key))
+                return false;
+            const Json::Value &v = root[key];
+            return v.isBool() ? v.asBool() : (v.isNumeric() && v.asInt() != 0);
+        };
+        config.hide = isSet("hide");
+        config.externalcache = isSet("externalcache");
 
         return config;
     }
@@ -127,6 +139,13 @@ struct ConfigEmu
         putFile(path, toJson());
     }
 };
+
+// Search leaves out a console hidden in Manage consoles, and a list made
+// from the others (All games): its games would come twice (robcodedev's plan).
+bool searchSkips(const ConfigEmu &config)
+{
+    return config.hide || config.externalcache;
+}
 
 vector<ConfigEmu> getEmulatorConfigs(void)
 {
