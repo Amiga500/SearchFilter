@@ -142,9 +142,13 @@ struct ConfigEmu
 
 // Search leaves out a console hidden in Manage consoles, and a list made
 // from the others (All games): its games would come twice (robcodedev's plan).
+// Also one with no ROM folder: its config.json could not be read (cut short,
+// junk, empty) or names none. Open MainUI does not show it, and Search
+// looked for a cache in the Emu folder and listed it, nameless, under
+// "Missing caches".
 bool searchSkips(const ConfigEmu &config)
 {
-    return config.hide || config.externalcache;
+    return config.hide || config.externalcache || config.rompath.empty();
 }
 
 vector<ConfigEmu> getEmulatorConfigs(void)

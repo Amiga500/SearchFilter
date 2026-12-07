@@ -35,5 +35,13 @@ int main(void)
     check("{\"label\":\"GBA\",\"rompath\":\"../../Roms/GBA\",\"hide\":1}", true);
     check("{\"label\":\"GBA\",\"rompath\":\"../../Roms/GBA\",\"hide\":true}", true);
     check("{\"label\":\"All games\",\"rompath\":\"../../App/AllGames/data\",\"externalcache\":1,\"hide\":0}", true);
+    // A config.json that cannot be read (cut short by a power loss, junk,
+    // empty) or has no ROM folder: Open MainUI does not show the console,
+    // and Search listed it under "Missing caches" with no name.
+    check("{{{ not json at all", true);
+    check("{\"order\": 150, \"label\": \"GBA\", \"ico", true);
+    check("", true);
+    check("{\"label\":\"GBA\"}", true);
+    check("{\"label\":\"GBA\",\"rompath\":\"\"}", true);
     return failures ? 1 : 0;
 }
